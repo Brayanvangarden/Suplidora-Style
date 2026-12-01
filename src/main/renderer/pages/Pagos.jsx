@@ -8,6 +8,7 @@ import { facturasService } from "../services/facturas.service";
 import { formatCRC } from "../utils/currency";
 import { formatMetodoPago } from "../utils/formatMetodoPago";
 import { useTienda } from "../hooks/useTienda";
+import { apartadosService } from "../services/apartados.service";
 
 const METODOS_PAGO = [
   { value: "efectivo", label: "Efectivo", key: "efectivo" },
@@ -54,6 +55,11 @@ function Pagos() {
   const [facturaReciente, setFacturaReciente] = useState(null);
   const [facturaSeleccionada, setFacturaSeleccionada] = useState(null);
   const [cargandoFacturaId, setCargandoFacturaId] = useState(null);
+  const [tipoOperacion, setTipoOperacion] = useState("orden");
+  const [apartados, setApartados] = useState([]);
+  const [apartadoSeleccionado, setApartadoSeleccionado] = useState(null);
+  const [busquedaApartado, setBusquedaApartado] = useState("");
+  const [guardandoAbonoApartado, setGuardandoAbonoApartado] = useState(false);
 
   useEffect(() => {
     if (
@@ -80,6 +86,9 @@ function Pagos() {
     });
     setBusqueda("");
     setBusquedaOrden("");
+    setTipoOperacion("orden");
+    setApartadoSeleccionado(null);
+    setBusquedaApartado("");
     setMensaje("");
     setMensajeTipo("success");
     setFacturaReciente(null);
@@ -129,6 +138,65 @@ function Pagos() {
     };
   }, [pagos]);
 
+  useEffect(() => {
+    let activo = true;
+    apartadosService.getAll().then((rows) => { if (activo) setApartados(rows); }).catch(() => {});
+    return () => { activo = false; };
+  }, []);
+
+  const apartadosPendientes = useMemo(() => {
+    const q = busquedaApartado.trim().toLocaleLowerCase();
+    return apartados.filter((item) => Number(item.saldo_pendiente) > 0.005 &&
+      !["ENTREGADO", "CANCELADO", "PAGADO_PENDIENTE_ENTREGA"].includes(item.estado) &&
+      (!q || [item.numero_apartado, item.cliente_nombre, item.cliente_empresa]
+        .some((value) => String(value ?? "").toLocaleLowerCase().includes(q))));
+  }, [apartados, busquedaApartado]);
+
+  const seleccionarApartado = async (item) => {
+    setMensaje("");
+    try {
+      const apartado = await apartadosService.getById(item.id);
+      setApartadoSeleccionado(apartado);
+      setForm((current) => ({
+        ...current,
+        clienteId: String(apartado.cliente_id),
+        ordenId: "",
+        monto: current.tipoPago === "pago_total" ? String(apartado.saldo_pendiente) : "",
+      }));
+    }
+    catch (err) { setMensajeTipo("error"); setMensaje(err.message || "No se pudo abrir el apartado."); }
+  };
+
+  const registrarPagoApartado = async (event) => {
+    event.preventDefault();
+    const monto = Number(form.monto);
+    if (!apartadoSeleccionado || !Number.isFinite(monto) || monto <= 0 || monto > Number(apartadoSeleccionado.saldo_pendiente)) {
+      setMensajeTipo("error"); setMensaje("Selecciona un apartado y un monto que no supere su saldo."); return;
+    }
+    if (form.tipoPago === "pago_total" && Math.abs(monto - Number(apartadoSeleccionado.saldo_pendiente)) > 0.005) {
+      setMensajeTipo("error"); setMensaje("El pago total debe cubrir todo el saldo pendiente del apartado."); return;
+    }
+    setGuardandoAbonoApartado(true); setMensaje("");
+    try {
+      const resultadoAbono = await apartadosService.registrarAbono(apartadoSeleccionado.id, {
+        monto, metodo_pago: form.metodoPago, notas: form.notas,
+      });
+      const [updatedList, updatedDetail] = await Promise.all([
+        apartadosService.getAll(), apartadosService.getById(apartadoSeleccionado.id),
+        fetchPagos(), fetchOrdenes(), fetchClientes(),
+      ]).then((values) => [values[0], values[1]]);
+      setApartados(updatedList); setApartadoSeleccionado(updatedDetail);
+      setForm((current) => ({ ...current, monto: "", tipoPago: "abono", notas: "", referencia: "" }));
+      setMensajeTipo("success");
+      setMensaje(`Comprobante interno ${resultadoAbono.comprobante_abono?.numero_comprobante || "ABONO"} registrado.${resultadoAbono.factura_final ? ` Documento final local ${resultadoAbono.factura_final.numero_factura} creado; su estado fiscal electrónico sigue pendiente.` : ""}`);
+      if (resultadoAbono.factura_final?.id) {
+        const factura = await facturasService.getById(resultadoAbono.factura_final.id);
+        setFacturaReciente(factura); setFacturaSeleccionada(factura);
+      }
+    } catch (err) { setMensajeTipo("error"); setMensaje(err.message || "No se pudo registrar el abono del apartado."); }
+    finally { setGuardandoAbonoApartado(false); }
+  };
+
   const ordenesPendientes = useMemo(
     () =>
       ordenes
@@ -142,7 +210,11 @@ function Pagos() {
             saldoPendiente: Math.max(0, Number(orden.total) - totalPagado),
           };
         })
-        .filter((orden) => orden.saldoPendiente > 0.005),
+        .filter(
+          (orden) =>
+            orden.tipo_operacion !== "apartado" &&
+            orden.saldoPendiente > 0.005,
+        ),
     [ordenes, pagos],
   );
 
@@ -196,39 +268,43 @@ function Pagos() {
     setForm({ ...form, ordenId: "", monto: "", referencia: "" });
   };
 
-  const cambiarTipoPago = (tipoPago) => {
+  const cambiarTipoPago = (tipoPago, saldoDisponible = saldoOrdenRestante) => {
     setForm({
       ...form,
       tipoPago,
       monto:
-        tipoPago === "pago_total" && saldoOrdenRestante != null
-          ? String(saldoOrdenRestante)
+        tipoPago === "pago_total" && saldoDisponible != null
+          ? String(saldoDisponible)
           : "",
     });
   };
 
+  const saldoOperacionRestante = tipoOperacion === "apartado"
+    ? apartadoSeleccionado?.saldo_pendiente ?? null
+    : saldoOrdenRestante;
+
   // ── Indicador en vivo: cuánto queda mientras se escribe el monto ──
   const previsualizacion = useMemo(() => {
-    if (saldoOrdenRestante == null) return null;
+    if (saldoOperacionRestante == null) return null;
     const monto = Number(form.monto);
     if (!monto || monto <= 0) return null;
 
-    if (monto > saldoOrdenRestante + 0.005) {
+    if (monto > saldoOperacionRestante + 0.005) {
       return { tipo: "error", texto: "El monto supera el saldo pendiente." };
     }
 
-    const restante = saldoOrdenRestante - monto;
+    const restante = saldoOperacionRestante - monto;
     if (restante <= 0.005) {
       return {
         tipo: "completo",
-        texto: "Este pago deja la orden completamente saldada.",
+        texto: `Este pago deja ${tipoOperacion === "apartado" ? "el apartado" : "la orden"} completamente ${tipoOperacion === "apartado" ? "saldado" : "saldada"}.`,
       };
     }
     return {
       tipo: "abono",
       texto: `Es un abono. Después de este pago quedarán ${formatCRC(restante)} pendientes.`,
     };
-  }, [form.monto, saldoOrdenRestante]);
+  }, [form.monto, saldoOperacionRestante, tipoOperacion]);
 
   const pagosFiltrados = useMemo(() => {
     if (!busqueda) return pagos;
@@ -245,6 +321,11 @@ function Pagos() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setMensaje("");
+
+    if (tipoOperacion === "apartado") {
+      await registrarPagoApartado(event);
+      return;
+    }
 
     const monto = Number(form.monto);
     if (!form.clienteId || !form.ordenId || !monto || monto <= 0) {
@@ -387,8 +468,19 @@ function Pagos() {
             </button>
           </div>
 
+          <div className="form-group">
+            <label htmlFor="pago-tipo-operacion">Operación que se paga</label>
+            <select id="pago-tipo-operacion" value={tipoOperacion} onChange={(event) => {
+              setTipoOperacion(event.target.value);
+              setMensaje(""); setApartadoSeleccionado(null); setBusquedaApartado("");
+              setForm((current) => ({ ...current, monto: "", notas: "", referencia: "" }));
+            }}>
+              <option value="orden">Orden</option><option value="apartado">Apartado</option>
+            </select>
+          </div>
+
           {/* ── Paso 1: Buscar orden (protagonista) ─────────────── */}
-          {!ordenSeleccionada ? (
+          {tipoOperacion === "orden" ? (!ordenSeleccionada ? (
             <div className="pago-buscador">
               <label className="pago-buscador-label">
                 Número de orden o nombre del cliente
@@ -668,6 +760,45 @@ function Pagos() {
                 </div>
               )}
             </>
+          )) : (
+            <section className="pago-buscador">
+              <label className="pago-buscador-label" htmlFor="pago-buscar-apartado">Buscar por número de apartado o cliente</label>
+              {!apartadoSeleccionado && <>
+                <input id="pago-buscar-apartado" value={busquedaApartado} onChange={(event) => setBusquedaApartado(event.target.value)} placeholder="AP-2026-00001 o nombre del cliente" />
+                <div className="pago-resultados">
+                  {apartadosPendientes.length === 0 ? <p className="field-help">No hay apartados pendientes que coincidan.</p> : apartadosPendientes.map((item) => (
+                    <button type="button" key={item.id} className="pago-resultado-item" onClick={() => seleccionarApartado(item)}>
+                      <span className="pago-resultado-orden">{item.numero_apartado} — {item.cliente_nombre}</span>
+                      <span className="pill pill-warn">Saldo {formatCRC(item.saldo_pendiente)}</span>
+                    </button>
+                  ))}
+                </div>
+              </>}
+              {apartadoSeleccionado && <>
+                <div className="pago-orden-card">
+                  <div className="pago-orden-card-header"><div><span className="pago-orden-numero">Apartado {apartadoSeleccionado.numero_apartado}</span><span className="pago-orden-cliente">{apartadoSeleccionado.cliente_nombre}</span></div><button type="button" className="btn-secondary" onClick={() => setApartadoSeleccionado(null)}>Cambiar apartado</button></div>
+                  <div className="detail-grid"><div className="detail-row"><span className="detail-label">Total</span><span className="detail-value">{formatCRC(apartadoSeleccionado.total)}</span></div><div className="detail-row"><span className="detail-label">Total abonado</span><span className="detail-value">{formatCRC(apartadoSeleccionado.total_pagado)}</span></div><div className="detail-row"><span className="detail-label">Saldo pendiente</span><span className="detail-value">{formatCRC(apartadoSeleccionado.saldo_pendiente)}</span></div><div className="detail-row"><span className="detail-label">Estado</span><span className="detail-value">{apartadoSeleccionado.estado}</span></div></div>
+                </div>
+                <div className="form-group">
+                  <label>Tipo de pago</label>
+                  <div className="radio-group">
+                    <label><input type="radio" name="tipoPago" value="pago_total" checked={form.tipoPago === "pago_total"} onChange={() => cambiarTipoPago("pago_total", apartadoSeleccionado.saldo_pendiente)} /> Pago total</label>
+                    <label><input type="radio" name="tipoPago" value="abono" checked={form.tipoPago === "abono"} onChange={() => cambiarTipoPago("abono", apartadoSeleccionado.saldo_pendiente)} /> Abono</label>
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label htmlFor="pago-apartado-monto">Monto a pagar (máximo {formatCRC(apartadoSeleccionado.saldo_pendiente)})</label>
+                  <input id="pago-apartado-monto" type="text" inputMode="decimal" value={form.monto} readOnly={form.tipoPago === "pago_total"} onKeyDown={bloquearTeclasNoNumericas} onChange={(event) => { const value = aceptarMonto(event.target.value); if (value !== null) setForm({ ...form, monto: value }); }} required />
+                  {form.tipoPago === "abono" && <button type="button" className="btn-link-inline" onClick={() => cambiarTipoPago("pago_total", apartadoSeleccionado.saldo_pendiente)}>Usar el saldo completo ({formatCRC(apartadoSeleccionado.saldo_pendiente)})</button>}
+                </div>
+                {previsualizacion && <p className={previsualizacion.tipo === "error" ? "message-error" : previsualizacion.tipo === "completo" ? "message-success" : "form-note"}>{previsualizacion.texto}</p>}
+                <div className="form-group"><label htmlFor="pago-apartado-metodo">Método de pago</label><select id="pago-apartado-metodo" value={form.metodoPago} disabled={!tienda || metodosPagoDisponibles.length === 0} onChange={(event) => setForm({ ...form, metodoPago: event.target.value })}>{metodosPagoDisponibles.map((method) => <option key={method.value} value={method.value}>{method.label}</option>)}</select></div>
+                <div className="form-group"><label htmlFor="pago-apartado-notas">Notas</label><textarea id="pago-apartado-notas" rows={2} value={form.notas} onChange={(event) => setForm({ ...form, notas: event.target.value })} /></div>
+                {apartadoSeleccionado.comprobantes_abono?.length > 0 && <div className="form-note">Abonos anteriores: {apartadoSeleccionado.comprobantes_abono.map((receipt) => `${receipt.numero_comprobante} · ${formatCRC(receipt.monto)}`).join("; ")}</div>}
+                {apartadoSeleccionado.vencido && <p className="message-error">Apartado vencido: necesita extensión administrativa vigente.</p>}
+                {!(user?.rol === "admin" || Number(user?.permite_abono_apartado) === 1) && <p className="message-error">Tu usuario no tiene permiso para registrar abonos de Apartados.</p>}
+              </>}
+            </section>
           )}
 
           {mensaje && (
@@ -698,9 +829,11 @@ function Pagos() {
           <button
             className="btn-primary"
             type="submit"
-            disabled={!ordenSeleccionada || !tienda || metodosPagoDisponibles.length === 0}
+            disabled={tipoOperacion === "orden"
+              ? !ordenSeleccionada || !tienda || metodosPagoDisponibles.length === 0
+              : !apartadoSeleccionado || apartadoSeleccionado.vencido || !(user?.rol === "admin" || Number(user?.permite_abono_apartado) === 1) || !tienda || metodosPagoDisponibles.length === 0 || guardandoAbonoApartado}
           >
-            Registrar pago
+            {tipoOperacion === "orden" ? "Registrar pago" : guardandoAbonoApartado ? "Registrando abono…" : "Registrar abono"}
           </button>
         </form>
 

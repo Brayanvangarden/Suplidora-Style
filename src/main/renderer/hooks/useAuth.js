@@ -66,9 +66,15 @@ export function useAuth() {
   }, [])
 
   // ── Logout ──────────────────────────────────────────
-  const logout = useCallback(() => {
-    clearUser()
-    navigate('/login', { replace: true })
+  const logout = useCallback(async () => {
+    try {
+      await authService.logout()
+    } catch (logoutError) {
+      setError(logoutError.message)
+    } finally {
+      clearUser()
+      navigate('/login', { replace: true })
+    }
   }, [clearUser, navigate])
 
   // ── Verificar permiso por rol ───────────────────────

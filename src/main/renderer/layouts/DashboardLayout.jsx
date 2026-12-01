@@ -15,6 +15,7 @@ const navSections = [
       { label: "Clientes", path: "/clientes", icon: "💖" },
       { label: "Órdenes", path: "/ordenes", icon: "🛍️" },
       { label: "Pagos", path: "/pagos", icon: "💳" },
+      { label: "Apartados", path: "/apartados", icon: "📅" },
       { label: "Facturas", path: "/facturas", icon: "🧾" },
       { label: "Cuentas por Cobrar", path: "/cuentas-por-cobrar", icon: "💼" },
     ],

@@ -72,9 +72,10 @@ function crearParaPago(pagoId, ordenId) {
     FROM ordenes_detalle d
     LEFT JOIN productos p ON p.id = d.producto_id
     WHERE d.orden_id = ?
+      AND (? <> 'apartado' OR d.apartado_activo = 1)
   `,
     )
-    .all(ordenId);
+    .all(ordenId, orden.tipo_operacion);
   const subtotal = detalle.reduce(
     (sum, item) => sum + Number(item.subtotal),
     0,
@@ -155,8 +156,8 @@ function crearParaPago(pagoId, ordenId) {
 
   const insertarDetalle = db.prepare(`
     INSERT INTO facturas_detalle
-      (factura_id, producto_id, codigo_producto, descripcion, cantidad, precio_unitario, subtotal)
-    VALUES (@factura_id, @producto_id, @codigo_producto, @descripcion, @cantidad, @precio_unitario, @subtotal)
+      (factura_id, producto_id, codigo_producto, descripcion, cantidad, precio_unitario, descuento, subtotal)
+    VALUES (@factura_id, @producto_id, @codigo_producto, @descripcion, @cantidad, @precio_unitario, @descuento, @subtotal)
   `);
   for (const item of detalle) {
     insertarDetalle.run({
@@ -166,6 +167,9 @@ function crearParaPago(pagoId, ordenId) {
       descripcion: item.producto_nombre || "Producto",
       cantidad: item.cantidad,
       precio_unitario: item.precio_unitario,
+      descuento: orden.tipo_operacion === "apartado"
+        ? Number(item.descuento_porcentaje || 0)
+        : 0,
       subtotal: item.subtotal,
     });
   }
@@ -178,7 +182,13 @@ function crearParaPago(pagoId, ordenId) {
 
 function getById(id) {
   const db = getDb();
-  const factura = db.prepare("SELECT * FROM facturas WHERE id = ?").get(id);
+  const factura = db.prepare(
+    `SELECT f.*, o.tipo_operacion, ap.numero_apartado
+     FROM facturas f
+     JOIN ordenes o ON o.id = f.orden_id
+     LEFT JOIN apartados ap ON ap.orden_id = o.id
+     WHERE f.id = ?`,
+  ).get(id);
   if (!factura) return null;
   const tienda = tiendaRepository.get();
   return {
@@ -208,6 +218,16 @@ function getById(id) {
       `,
       )
       .all(id),
+    abonos_apartado: factura.numero_apartado
+      ? db.prepare(`
+          SELECT r.numero_comprobante, r.fecha_registro, r.monto,
+                 r.metodo_pago, r.estado
+          FROM apartado_factura_abonos fa
+          JOIN apartado_abono_registros r ON r.id = fa.abono_registro_id
+          WHERE fa.factura_id = ?
+          ORDER BY r.fecha_registro, r.id
+        `).all(id)
+      : [],
   };
 }
 
@@ -216,6 +236,28 @@ function getByPagoId(pagoId) {
     .prepare("SELECT id FROM facturas WHERE pago_id = ?")
     .get(pagoId);
   return factura ? getById(factura.id) : null;
+}
+
+function getAbonosApartados(filtros = {}) {
+  const db = getDb();
+  let query = `
+    SELECT r.*, ap.numero_apartado, c.nombre AS cliente_nombre,
+           c.empresa AS cliente_empresa, u.nombre AS usuario_nombre
+    FROM apartado_abono_registros r
+    JOIN apartados ap ON ap.id = r.apartado_id
+    JOIN clientes c ON c.id = r.cliente_id
+    JOIN usuarios u ON u.id = r.usuario_id
+    WHERE 1 = 1
+  `;
+  const params = [];
+  if (filtros.busqueda) {
+    query += " AND (r.numero_comprobante LIKE ? OR ap.numero_apartado LIKE ? OR c.nombre LIKE ? OR c.empresa LIKE ?)";
+    const term = `%${String(filtros.busqueda).trim()}%`;
+    params.push(term, term, term, term);
+  }
+  if (filtros.fecha_desde) { query += " AND DATE(r.fecha_registro) >= ?"; params.push(filtros.fecha_desde); }
+  if (filtros.fecha_hasta) { query += " AND DATE(r.fecha_registro) <= ?"; params.push(filtros.fecha_hasta); }
+  return db.prepare(`${query} ORDER BY r.fecha_registro DESC, r.id DESC`).all(...params);
 }
 
 function getHistorial(filtros = {}) {
@@ -227,6 +269,7 @@ function getHistorial(filtros = {}) {
       o.fecha_entrega,
       o.estado AS estado_orden,
       o.total,
+      o.tipo_operacion,
       c.id AS cliente_id,
       c.nombre AS cliente_nombre,
       c.empresa AS cliente_empresa,
@@ -240,8 +283,16 @@ function getHistorial(filtros = {}) {
         WHEN COALESCE(p.total_pagado, 0) >= o.total - 0.005 THEN 'pagado'
         ELSE 'pendiente'
       END AS estado_pago,
+      CASE
+        WHEN o.tipo_operacion = 'apartado' AND f.id IS NOT NULL THEN 'pendiente_facturacion_electronica'
+        WHEN o.tipo_operacion = 'apartado' AND COALESCE(p.total_pagado, 0) >= o.total - 0.005 THEN 'pendiente_facturacion'
+        WHEN f.id IS NOT NULL THEN 'documento_local'
+        WHEN COALESCE(p.total_pagado, 0) >= o.total - 0.005 THEN 'pendiente_facturacion'
+        ELSE 'pendiente_pago'
+      END AS estado_facturacion,
       f.id AS factura_id,
       f.numero_factura
+      ,ap.numero_apartado
     FROM ordenes o
     LEFT JOIN clientes c ON c.id = o.cliente_id
     LEFT JOIN (
@@ -250,6 +301,7 @@ function getHistorial(filtros = {}) {
       GROUP BY orden_id
     ) p ON p.orden_id = o.id
     LEFT JOIN facturas f ON f.orden_id = o.id
+    LEFT JOIN apartados ap ON ap.orden_id = o.id
     WHERE 1 = 1
   `;
   const params = [];
@@ -272,4 +324,4 @@ function getHistorial(filtros = {}) {
   return db.prepare(query).all(...params);
 }
 
-module.exports = { crearParaPago, getById, getByPagoId, getHistorial };
+module.exports = { crearParaPago, getById, getByPagoId, getHistorial, getAbonosApartados };

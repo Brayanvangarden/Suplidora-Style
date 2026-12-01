@@ -185,4 +185,85 @@ function updateBalance(id, monto) {
     .run(monto, id);
 }
 
-module.exports = { getAll, getById, create, update, remove, updateBalance };
+function recalcularBalancePendiente(clienteId, db = getDb()) {
+  const cliente = db
+    .prepare("SELECT id FROM clientes WHERE id = ?")
+    .get(clienteId);
+  if (!cliente) throw new Error("Cliente no encontrado.");
+
+  const tieneApartados = db
+    .prepare(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='apartados'",
+    )
+    .get();
+
+  const filtroApartadosCancelados = tieneApartados
+    ? `
+      AND NOT EXISTS (
+        SELECT 1
+        FROM apartados ap
+        WHERE ap.orden_id = o.id
+          AND ap.estado = 'CANCELADO'
+      )
+    `
+    : "";
+
+  const ventas = db
+    .prepare(
+      `
+      SELECT COALESCE(SUM(o.total), 0) AS total
+      FROM ordenes o
+      WHERE o.cliente_id = ?
+        AND o.estado <> 'cancelada'
+        ${filtroApartadosCancelados}
+    `,
+    )
+    .get(clienteId).total;
+
+  const pagos = db
+    .prepare(
+      `
+      SELECT COALESCE(SUM(p.monto), 0) AS total
+      FROM pagos p
+      JOIN ordenes o ON o.id = p.orden_id
+      WHERE p.cliente_id = ?
+        AND o.estado <> 'cancelada'
+        ${filtroApartadosCancelados.replaceAll("o.id", "o.id")}
+    `,
+    )
+    .get(clienteId).total;
+
+  const ventasEnteras = Number(ventas);
+  const pagosEnteros = Number(pagos);
+  if (!Number.isFinite(ventasEnteras) || !Number.isFinite(pagosEnteros)) {
+    throw new Error("No se pudo calcular el balance pendiente del cliente.");
+  }
+
+  if (pagosEnteros > ventasEnteras) {
+    throw new Error(
+      "La suma de pagos supera el total activo de las órdenes. Se requiere revisar la cuenta.",
+    );
+  }
+
+  const balance = ventasEnteras - pagosEnteros;
+  db.prepare(
+    `
+    UPDATE clientes
+    SET balance_pendiente = ?,
+        actualizado = datetime('now')
+    WHERE id = ?
+  `,
+  ).run(balance, clienteId);
+
+  return balance;
+}
+
+module.exports = {
+  getAll,
+  getById,
+  create,
+  update,
+  remove,
+  updateBalance,
+  recalcularBalancePendiente,
+};

@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import Factura from "../components/Factura";
 import { facturasService } from "../services/facturas.service";
 import { generarFacturaPdf } from "../services/facturaPdf.service";
-import { formatDate } from "../utils/formatDate";
+import { formatDate, formatDateTime } from "../utils/formatDate";
 import { formatCRC } from "../utils/currency";
 
 const FACTURAS_POR_PAGINA = 10;
 
 function Facturas() {
   const [registros, setRegistros] = useState([]);
+  const [abonosApartado, setAbonosApartado] = useState([]);
   const [filtros, setFiltros] = useState({
     fecha_desde: "",
     fecha_hasta: "",
@@ -24,7 +25,12 @@ function Facturas() {
     setCargando(true);
     setError("");
     try {
-      setRegistros(await facturasService.getHistorial(filtros));
+      const [historial, abonos] = await Promise.all([
+        facturasService.getHistorial(filtros),
+        facturasService.getAbonosApartados(filtros),
+      ]);
+      setRegistros(historial);
+      setAbonosApartado(abonos);
     } catch (err) {
       setError(err.message || "No se pudo cargar el historial de facturas.");
     } finally {
@@ -207,6 +213,7 @@ function Facturas() {
                   <th>Total</th>
                   <th>Pagado</th>
                   <th>Saldo</th>
+                  <th>Estado de facturación</th>
                   <th>Acción</th>
                 </tr>
               </thead>
@@ -218,11 +225,12 @@ function Facturas() {
                         registro.cliente_empresa ||
                         "—"}
                     </td>
-                    <td>{`N.º ${String(registro.orden_id).padStart(4, "0")}`}</td>
+                    <td>{registro.numero_apartado || `N.º ${String(registro.orden_id).padStart(4, "0")}`}</td>
                     <td>{formatDate(registro.fecha_creacion)}</td>
                     <td>{formatCRC(registro.total)}</td>
                     <td>{formatCRC(registro.monto_pagado)}</td>
                     <td>{formatCRC(registro.saldo)}</td>
+                    <td>{registro.estado_facturacion === "pendiente_facturacion_electronica" ? "Pendiente de emisión/validación electrónica" : registro.estado_facturacion === "pendiente_facturacion" ? "Pendiente de documento" : registro.estado_facturacion === "documento_local" ? "Documento local" : "Pendiente de pago"}</td>
                     <td>
                       {registro.factura_id ? (
                         <div className="table-actions">
@@ -300,6 +308,23 @@ function Facturas() {
               </nav>
             )}
           </div>
+        )}
+      </section>
+
+      <section className="panel-card">
+        <div className="section-heading">
+          <div><h2>Comprobantes internos ABONO</h2><p>Registros internos vinculados a Apartados; no son comprobantes fiscales ni se envían a Hacienda.</p></div>
+        </div>
+        {abonosApartado.length === 0 ? <p className="empty-msg">No hay abonos de Apartados para estos filtros.</p> : (
+          <div className="table-wrapper"><table className="data-table">
+            <thead><tr><th>Comprobante</th><th>Apartado</th><th>Cliente</th><th>Fecha</th><th>Monto</th><th>Método</th><th>Usuario</th><th>Estado</th></tr></thead>
+            <tbody>{abonosApartado.map((abono) => <tr key={abono.id}>
+              <td>{abono.numero_comprobante}</td><td>{abono.numero_apartado}</td>
+              <td>{abono.cliente_nombre || abono.cliente_empresa}</td>
+              <td>{formatDateTime(abono.fecha_registro)}</td><td>{formatCRC(abono.monto)}</td>
+              <td>{abono.metodo_pago}</td><td>{abono.usuario_nombre}</td><td>{abono.estado}</td>
+            </tr>)}</tbody>
+          </table></div>
         )}
       </section>
 

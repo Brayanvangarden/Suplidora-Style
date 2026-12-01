@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("api", {
   // ══════════════════════════════════════
   auth: {
     login: (credentials) => ipcRenderer.invoke("auth:login", credentials),
+    logout: () => ipcRenderer.invoke("auth:logout"),
     getById: (id) => ipcRenderer.invoke("auth:getById", id),
     requestPasswordReset: (payload) =>
       ipcRenderer.invoke("auth:requestPasswordReset", payload),
@@ -123,6 +124,22 @@ contextBridge.exposeInMainWorld("api", {
     resumen: () => ipcRenderer.invoke("pagos:resumen"),
   },
 
+  apartados: {
+    preview: (data) => ipcRenderer.invoke("apartados:preview", data),
+    create: (data) => ipcRenderer.invoke("apartados:create", data),
+    getAll: () => ipcRenderer.invoke("apartados:getAll"),
+    getById: (id) => ipcRenderer.invoke("apartados:getById", id),
+    update: (id, data) => ipcRenderer.invoke("apartados:update", { id, data }),
+    delete: (id) => ipcRenderer.invoke("apartados:delete", id),
+    registrarAbono: (id, data) =>
+      ipcRenderer.invoke("apartados:registrarAbono", { id, data }),
+    autorizarExtension: (id, data) =>
+      ipcRenderer.invoke("apartados:autorizarExtension", { id, data }),
+    entregar: (id) => ipcRenderer.invoke("apartados:entregar", { id }),
+    registrarContacto: (id, data) =>
+      ipcRenderer.invoke("apartados:registrarContacto", { id, data }),
+  },
+
   // ══════════════════════════════════════
   //  FACTURAS
   // ══════════════════════════════════════
@@ -131,6 +148,7 @@ contextBridge.exposeInMainWorld("api", {
       ipcRenderer.invoke("facturas:getHistorial", filtros),
     getById: (id) => ipcRenderer.invoke("facturas:getById", id),
     getByPagoId: (pagoId) => ipcRenderer.invoke("facturas:getByPagoId", pagoId),
+    getAbonosApartados: (filtros) => ipcRenderer.invoke("facturas:getAbonosApartados", filtros),
   },
 
   // ══════════════════════════════════════

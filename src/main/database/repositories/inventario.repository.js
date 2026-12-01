@@ -1,4 +1,5 @@
 const { getDb } = require('../db')
+const { procesarVencimientos } = require('./apartadoInventario.repository')
 
 function getMovimientos(filtros = {}) {
   let query = `
@@ -49,6 +50,16 @@ function registrarEntrada(data) {
 
   // Transacción: registrar movimiento + actualizar stock
   const transaction = db.transaction((data) => {
+    procesarVencimientos(db)
+    if (!Number.isFinite(Number(data.cantidad)) || Number(data.cantidad) <= 0) {
+      throw new Error('La cantidad debe ser mayor que cero.')
+    }
+    const producto = db
+      .prepare('SELECT id FROM productos WHERE id = ?')
+      .get(data.producto_id)
+    if (!producto) {
+      throw new Error('Producto no encontrado.')
+    }
     // 1️⃣ Registrar el movimiento
     const result = db.prepare(`
       INSERT INTO movimientos_inventario
@@ -68,20 +79,28 @@ function registrarEntrada(data) {
     return getMovimientoById(result.lastInsertRowid)
   })
 
-  return transaction(data)
+  return transaction.immediate(data)
 }
 
 function registrarSalida(data) {
   const db = getDb()
 
   const transaction = db.transaction((data) => {
+    procesarVencimientos(db)
     // 1️⃣ Verificar stock suficiente
     const producto = db
-      .prepare('SELECT cantidad FROM productos WHERE id = ?')
+      .prepare('SELECT cantidad, cantidad_reservada FROM productos WHERE id = ?')
       .get(data.producto_id)
 
-    if (!producto || producto.cantidad < data.cantidad) {
-      throw new Error(`Stock insuficiente. Disponible: ${producto?.cantidad ?? 0}`)
+    if (!producto) {
+      throw new Error('Producto no encontrado.')
+    }
+    const disponible = Number(producto.cantidad) - Number(producto.cantidad_reservada)
+    if (Number(data.cantidad) <= 0) {
+      throw new Error('La cantidad debe ser mayor que cero.')
+    }
+    if (Number(data.cantidad) > disponible) {
+      throw new Error(`Stock insuficiente. Disponible: ${Math.max(0, disponible)}`)
     }
 
     // 2️⃣ Registrar el movimiento
@@ -93,17 +112,21 @@ function registrarSalida(data) {
     `).run(data)
 
     // 3️⃣ Restar cantidad en productos
-    db.prepare(`
+    const resultado = db.prepare(`
       UPDATE productos
       SET cantidad    = cantidad - @cantidad,
           actualizado = datetime('now')
       WHERE id = @producto_id
+        AND cantidad - cantidad_reservada >= @cantidad
     `).run(data)
+    if (resultado.changes !== 1) {
+      throw new Error('Stock insuficiente. El inventario cambió durante la operación.')
+    }
 
     return getMovimientoById(result.lastInsertRowid)
   })
 
-  return transaction(data)
+  return transaction.immediate(data)
 }
 
 function getResumenPorProducto(producto_id) {

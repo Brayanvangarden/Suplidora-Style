@@ -42,12 +42,26 @@ function getResumen() {
             THEN 1 ELSE 0 END
           ) AS tiene_vencida
         FROM ordenes o
+        WHERE o.estado <> 'cancelada'
+          AND NOT EXISTS (
+            SELECT 1
+            FROM apartados ap
+            WHERE ap.orden_id = o.id
+              AND ap.estado = 'CANCELADO'
+          )
         GROUP BY cliente_id
       ) ventas ON ventas.cliente_id = c.id
       LEFT JOIN (
         SELECT o.cliente_id, SUM(p.monto) AS total_pagado
         FROM pagos p
         INNER JOIN ordenes o ON o.id = p.orden_id
+        WHERE o.estado <> 'cancelada'
+          AND NOT EXISTS (
+            SELECT 1
+            FROM apartados ap
+            WHERE ap.orden_id = o.id
+              AND ap.estado = 'CANCELADO'
+          )
         GROUP BY o.cliente_id
       ) pagos ON pagos.cliente_id = c.id
       ORDER BY saldo_pendiente DESC, c.nombre COLLATE NOCASE ASC
@@ -73,6 +87,13 @@ function getEstadoCuenta(clienteId, mes = "") {
             FROM ordenes o
             LEFT JOIN facturas f ON f.orden_id = o.id
             WHERE o.cliente_id = ?
+              AND o.estado <> 'cancelada'
+              AND NOT EXISTS (
+                SELECT 1
+                FROM apartados ap
+                WHERE ap.orden_id = o.id
+                  AND ap.estado = 'CANCELADO'
+              )
             ORDER BY o.fecha_creacion ASC, o.id ASC
       `,
     )
@@ -86,6 +107,13 @@ function getEstadoCuenta(clienteId, mes = "") {
     INNER JOIN ordenes o ON o.id = p.orden_id
     LEFT JOIN facturas f ON f.pago_id = p.id
     WHERE o.cliente_id = ?
+      AND o.estado <> 'cancelada'
+      AND NOT EXISTS (
+        SELECT 1
+        FROM apartados ap
+        WHERE ap.orden_id = o.id
+          AND ap.estado = 'CANCELADO'
+      )
     ORDER BY p.fecha_pago ASC, p.id ASC
     `,
     )

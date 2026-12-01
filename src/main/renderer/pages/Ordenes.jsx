@@ -371,7 +371,20 @@ function Ordenes() {
       const producto = productosActivos.find(
         (p) => String(p.id) === linea.productoId,
       );
-      return producto && Number(linea.cantidad) > Number(producto.cantidad);
+      if (!producto) return false;
+      const disponible =
+        producto.stockDisponible != null
+          ? Number(producto.stockDisponible)
+          : Math.max(
+              0,
+              Number(producto.cantidad ?? 0) -
+                Number(
+                  producto.cantidadReservada ??
+                    producto.cantidad_reservada ??
+                    0,
+                ),
+            );
+      return Number(linea.cantidad) > disponible;
     });
 
     if (excedeStock) {
@@ -775,14 +788,25 @@ function Ordenes() {
                               otroIndice !== index &&
                               otraLinea.productoId === String(productoItem.id),
                           );
-                          const stock = Number(productoItem.cantidad) || 0;
+                          const stock =
+                            productoItem.stockDisponible != null
+                              ? Number(productoItem.stockDisponible)
+                              : Math.max(
+                                  0,
+                                  Number(productoItem.cantidad ?? 0) -
+                                    Number(
+                                      productoItem.cantidadReservada ??
+                                        productoItem.cantidad_reservada ??
+                                        0,
+                                    ),
+                                );
                           return (
                             <option
                               key={productoItem.id}
                               value={productoItem.id}
                               disabled={stock <= 0 || yaAgregado}
                             >
-                              {productoItem.nombre} · Stock: {stock}
+                              {productoItem.nombre} · Físico: {productoItem.cantidad ?? 0} · Reservado: {productoItem.cantidadReservada ?? productoItem.cantidad_reservada ?? 0} · Disponible: {stock}
                               {stock <= 0 ? " (Agotado)" : ""}
                               {yaAgregado ? " (Ya agregado)" : ""}
                             </option>
@@ -791,12 +815,27 @@ function Ordenes() {
                       </select>
                     </div>
                     <div className="form-group">
-                      <label>Stock actual</label>
+                      <label>Stock físico · reservado · disponible</label>
                       <div className="readonly-field">
                         {linea.productoId
-                          ? (productosActivos.find(
-                              (p) => String(p.id) === linea.productoId,
-                            )?.cantidad ?? "—")
+                          ? (() => {
+                              const producto = productosActivos.find(
+                                (p) => String(p.id) === linea.productoId,
+                              );
+                              if (!producto) return "—";
+                              const reservado = Number(
+                                producto.cantidadReservada ??
+                                  producto.cantidad_reservada ?? 0,
+                              );
+                              const disponible = producto.stockDisponible != null
+                                ? Number(producto.stockDisponible)
+                                : Math.max(
+                                    0,
+                                    Number(producto.cantidad ?? 0) -
+                                      reservado,
+                                  );
+                              return `${producto.cantidad ?? 0} · ${reservado} · ${disponible}`;
+                            })()
                           : "—"}
                       </div>
                     </div>
@@ -814,9 +853,18 @@ function Ordenes() {
                           const producto = productosActivos.find(
                             (p) => String(p.id) === linea.productoId,
                           );
-                          const stockDisponible = Number(
-                            producto?.cantidad ?? 0,
-                          );
+                          const stockDisponible =
+                            producto?.stockDisponible != null
+                              ? Number(producto.stockDisponible)
+                              : Math.max(
+                                  0,
+                                  Number(producto?.cantidad ?? 0) -
+                                    Number(
+                                      producto?.cantidadReservada ??
+                                        producto?.cantidad_reservada ??
+                                        0,
+                                    ),
+                                );
                           const cantidad = Math.min(
                             Number(value) || 0,
                             stockDisponible,

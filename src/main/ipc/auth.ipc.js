@@ -2,6 +2,10 @@ const { ipcMain } = require('electron')
 const bcrypt = require('bcryptjs')
 const nodemailer = require('nodemailer')
 const authRepo = require('../database/repositories/auth.repository')
+const {
+  setSessionUser,
+  clearSessionUser,
+} = require('../shared/authSession')
 
 function buildUserView(user) {
   const { password, failed_attempts, locked_until, reset_code, reset_expires, ...safeUser } = user
@@ -71,6 +75,7 @@ function registerAuthIpc() {
 
       authRepo.resetFailedLogin(user.id)
       const safeUser = buildUserView(user)
+      setSessionUser(safeUser)
       return { ok: true, data: safeUser }
     } catch (error) {
       return { ok: false, message: error.message }
@@ -139,6 +144,12 @@ function registerAuthIpc() {
     } catch (error) {
       return { ok: false, message: error.message }
     }
+  })
+
+  // ── Cerrar sesión en el proceso main ───────────────
+  ipcMain.handle('auth:logout', async () => {
+    clearSessionUser()
+    return { ok: true }
   })
 }
 

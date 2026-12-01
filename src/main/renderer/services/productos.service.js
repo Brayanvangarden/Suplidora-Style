@@ -2,6 +2,13 @@ const normalizeProductoFromDb = (producto) => ({
   ...producto,
   precio: producto.precio_unitario,
   stock: producto.cantidad,
+  cantidadReservada: producto.cantidad_reservada ?? 0,
+  stockDisponible:
+    Math.max(
+      0,
+      Number(producto.cantidad ?? 0) -
+        Number(producto.cantidad_reservada ?? 0),
+    ),
   stockMinimo: producto.stock_minimo,
   categoriaId: producto.categoria_id,
   descripcion: producto.notas ?? '',

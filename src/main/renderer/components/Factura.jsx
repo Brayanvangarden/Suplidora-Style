@@ -129,14 +129,15 @@ export default function Factura({
               )}
             </div>
             <div className="factura-invoice-meta">
-              <strong>{esProforma ? "PROFORMA" : "FACTURA"}</strong>
+              <strong>{esProforma ? "PROFORMA" : factura.numero_apartado ? "DOCUMENTO INTERNO DE APARTADO" : "FACTURA"}</strong>
               <span>
                 {esProforma ? "Orden " : ""}
-                {formatNumeroOrden(
+                {factura.numero_apartado || formatNumeroOrden(
                   factura.orden_id ?? factura.id,
                   esProforma,
                 )}
               </span>
+              {factura.numero_apartado && <small>Documento local; no representa envío ni aceptación fiscal.</small>}
             </div>
           </header>
 
@@ -175,6 +176,7 @@ export default function Factura({
                 <th>Descripción</th>
                 <th>Cantidad</th>
                 <th>Precio unitario</th>
+                {factura.numero_apartado && <th>Descuento</th>}
                 <th>Total</th>
               </tr>
             </thead>
@@ -194,11 +196,22 @@ export default function Factura({
                   </td>
                   <td>{item.cantidad}</td>
                   <td>{moneda(item.precio_unitario ?? item.precio ?? 0)}</td>
+                  {factura.numero_apartado && <td>{Number(item.descuento || 0) > 0 ? `${Number(item.descuento)}%` : "—"}</td>}
                   <td>{moneda(item.subtotal ?? 0)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+
+          {factura.abonos_apartado?.length > 0 && (
+            <section className="factura-abonos-apartado">
+              <h3>Abonos internos relacionados</h3>
+              <div className="table-wrapper"><table className="data-table">
+                <thead><tr><th>Comprobante</th><th>Fecha</th><th>Método</th><th>Monto</th></tr></thead>
+                <tbody>{factura.abonos_apartado.map((item) => <tr key={item.numero_comprobante}><td>{item.numero_comprobante}</td><td>{item.fecha_registro}</td><td>{item.metodo_pago}</td><td>{moneda(item.monto)}</td></tr>)}</tbody>
+              </table></div>
+            </section>
+          )}
 
           <div className="factura-totales factura-totales-proforma">
             <div className="factura-totales-row">

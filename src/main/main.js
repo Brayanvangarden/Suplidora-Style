@@ -6,6 +6,9 @@ const isDev = !app.isPackaged;
 app.setName("BeYou");
 
 const { initDatabase } = require("./database/initDatabase");
+const { getDb } = require("./database/db");
+const { procesarVencimientos } = require("./database/repositories/apartadoInventario.repository");
+const { clearSessionUser } = require("./shared/authSession");
 
 // ── Importar todos los handlers IPC ───────────────
 const { registerAuthIpc } = require("./ipc/auth.ipc");
@@ -16,6 +19,7 @@ const { registerClientesIpc } = require("./ipc/clientes.ipc");
 const { registerProveedoresIpc } = require("./ipc/proveedores.ipc");
 const { registerOrdenesIpc } = require("./ipc/ordenes.ipc");
 const { registerPagosIpc } = require("./ipc/pagos.ipc");
+const { registerApartadosIpc } = require("./ipc/apartados.ipc");
 const { registerFacturasIpc } = require("./ipc/facturas.ipc");
 const { registerCuentasPorCobrarIpc } = require("./ipc/cuentas_por_cobrar.ipc");
 const { registerUsuariosIpc } = require("./ipc/usuarios.ipc");
@@ -78,6 +82,16 @@ app
   .then(() => {
     // 1️⃣ Iniciar base de datos
     initDatabase();
+    const revisarVencimientos = () => {
+      try {
+        procesarVencimientos(getDb());
+      } catch (error) {
+        console.error("Error al liberar reservas de Apartados vencidos:", error);
+      }
+    };
+    revisarVencimientos();
+    const timerVencimientos = setInterval(revisarVencimientos, 60_000);
+    timerVencimientos.unref();
 
     // 2️⃣ Registrar todos los handlers IPC
     registerAuthIpc();
@@ -88,6 +102,7 @@ app
     registerProveedoresIpc();
     registerOrdenesIpc();
     registerPagosIpc();
+    registerApartadosIpc();
     registerFacturasIpc();
     registerCuentasPorCobrarIpc();
     registerUsuariosIpc();
@@ -103,5 +118,6 @@ app
   });
 
 app.on("window-all-closed", () => {
+  clearSessionUser();
   if (process.platform !== "darwin") app.quit();
 });

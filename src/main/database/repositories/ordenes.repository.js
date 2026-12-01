@@ -1,4 +1,5 @@
 const { getDb } = require("../db");
+const { procesarVencimientos } = require("./apartadoInventario.repository");
 
 function obtenerDatosShipTo(db, clienteId) {
   if (!clienteId) {
@@ -171,6 +172,7 @@ function create(data) {
   const db = getDb();
 
   const transaction = db.transaction((data) => {
+    procesarVencimientos(db);
     const {
       detalle = [],
       descuento_porcentaje = 0,
@@ -193,12 +195,12 @@ function create(data) {
         (cliente_id, ship_to_cliente_id, ship_to_nombre, ship_to_empresa,
          ship_to_direccion, ship_to_telefono, ship_to_correo, fecha_entrega,
          estado, estado_pago, total, descuento_orden_porcentaje, notas, usuario_id,
-         vendedor_id)
+         vendedor_id, tipo_operacion)
       VALUES
         (@cliente_id, @ship_to_cliente_id, @ship_to_nombre, @ship_to_empresa,
          @ship_to_direccion, @ship_to_telefono, @ship_to_correo, @fecha_entrega,
          @estado, @estado_pago, @total, @descuento_orden_porcentaje, @notas, @usuario_id,
-         @vendedor_id)
+         @vendedor_id, 'venta')
     `,
       )
       .run({
@@ -225,21 +227,31 @@ function create(data) {
       SET cantidad    = cantidad - @cantidad,
           actualizado = datetime('now')
       WHERE id = @producto_id
+        AND cantidad - cantidad_reservada >= @cantidad
     `);
 
     for (const item of detalle) {
       const prod = db
-        .prepare("SELECT cantidad FROM productos WHERE id = ?")
+        .prepare("SELECT id, nombre, cantidad, cantidad_reservada FROM productos WHERE id = ?")
         .get(item.producto_id);
 
-      if (!prod || prod.cantidad < item.cantidad) {
+      if (!prod) {
+        throw new Error("Producto no encontrado.");
+      }
+      const disponible = Number(prod.cantidad) - Number(prod.cantidad_reservada);
+      if (disponible < item.cantidad) {
         throw new Error(
-          `Stock insuficiente para el producto ID ${item.producto_id}`,
+          `Stock insuficiente para ${prod.nombre}. Disponible: ${Math.max(0, disponible)}`,
         );
       }
 
       insertDetalle.run({ ...item, orden_id });
-      descontarStock.run(item);
+      const resultStock = descontarStock.run(item);
+      if (resultStock.changes !== 1) {
+        throw new Error(
+          `Stock insuficiente para ${prod.nombre}. El inventario cambió durante la operación.`,
+        );
+      }
       registrarSalidaOrden(
         db,
         item.producto_id,
@@ -261,7 +273,7 @@ function create(data) {
     return getById(orden_id);
   });
 
-  return transaction(data);
+  return transaction.immediate(data);
 }
 
 function updateEstadoPago(id, estado_pago) {
@@ -295,6 +307,7 @@ function update(id, data) {
   const db = getDb();
 
   const transaction = db.transaction((id, data) => {
+    procesarVencimientos(db);
     const existingOrder = getById(id);
     if (!existingOrder) {
       throw new Error("Orden no encontrada");
@@ -354,21 +367,31 @@ function update(id, data) {
       SET cantidad    = cantidad - @cantidad,
           actualizado = datetime('now')
       WHERE id = @producto_id
+        AND cantidad - cantidad_reservada >= @cantidad
     `);
 
     for (const item of detalle) {
       const prod = db
-        .prepare("SELECT cantidad FROM productos WHERE id = ?")
+        .prepare("SELECT id, nombre, cantidad, cantidad_reservada FROM productos WHERE id = ?")
         .get(item.producto_id);
 
-      if (!prod || prod.cantidad < item.cantidad) {
+      if (!prod) {
+        throw new Error("Producto no encontrado.");
+      }
+      const disponible = Number(prod.cantidad) - Number(prod.cantidad_reservada);
+      if (disponible < item.cantidad) {
         throw new Error(
-          `Stock insuficiente para el producto ID ${item.producto_id}`,
+          `Stock insuficiente para ${prod.nombre}. Disponible: ${Math.max(0, disponible)}`,
         );
       }
 
       insertDetalle.run({ ...item, orden_id: id });
-      descontarStock.run(item);
+      const resultStock = descontarStock.run(item);
+      if (resultStock.changes !== 1) {
+        throw new Error(
+          `Stock insuficiente para ${prod.nombre}. El inventario cambió durante la operación.`,
+        );
+      }
       registrarSalidaOrden(
         db,
         item.producto_id,
@@ -445,7 +468,7 @@ function update(id, data) {
     return getById(id);
   });
 
-  return transaction(id, data);
+  return transaction.immediate(id, data);
 }
 
 module.exports = {

@@ -1,6 +1,7 @@
 const { getDb } = require("../db");
 const facturasRepository = require("./facturas.repository");
 const tiendaRepository = require("./tienda.repository");
+const { recalcularBalancePendiente } = require("./clientes.repository");
 
 function getAll(filtros = {}) {
   let query = `
@@ -88,11 +89,14 @@ function create(data) {
     }
 
     const orden = db
-      .prepare("SELECT id, cliente_id, total FROM ordenes WHERE id = ?")
+      .prepare("SELECT id, cliente_id, total, tipo_operacion FROM ordenes WHERE id = ?")
       .get(data.orden_id);
 
     if (!orden) {
       throw new Error("La orden no existe");
+    }
+    if (orden.tipo_operacion === "apartado") {
+      throw new Error("Los apartados deben abonarse desde el módulo de Apartados.");
     }
     if (Number(orden.cliente_id) !== Number(data.cliente_id)) {
       throw new Error("La orden no pertenece al cliente seleccionado");
@@ -123,14 +127,7 @@ function create(data) {
       )
       .run(data);
 
-    db.prepare(
-      `
-      UPDATE clientes
-      SET balance_pendiente = MAX(0, balance_pendiente - ?),
-          actualizado = datetime('now')
-      WHERE id = ?
-    `,
-    ).run(monto, data.cliente_id);
+    recalcularBalancePendiente(data.cliente_id, db);
 
     const totalPagado = Number(totalPagadoAnterior) + monto;
     const estado_pago =
