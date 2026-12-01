@@ -27,6 +27,14 @@ function registerFacturasIpc() {
       return { ok: false, message: error.message };
     }
   });
+
+  ipcMain.handle("facturas:getAbonosApartados", async (_, filtros = {}) => {
+    try {
+      return { ok: true, data: facturasRepository.getAbonosApartados(filtros) };
+    } catch (error) {
+      return { ok: false, message: error.message };
+    }
+  });
 }
 
 module.exports = { registerFacturasIpc };

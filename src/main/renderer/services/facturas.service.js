@@ -16,4 +16,10 @@ export const facturasService = {
     if (!res.ok) throw new Error(res.message);
     return res.data;
   },
+
+  getAbonosApartados: async (filtros = {}) => {
+    const res = await window.api.facturas.getAbonosApartados(filtros);
+    if (!res.ok) throw new Error(res.message);
+    return res.data;
+  },
 };

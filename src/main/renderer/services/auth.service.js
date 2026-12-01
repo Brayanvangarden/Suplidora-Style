@@ -21,6 +21,12 @@ export const authService = {
     return res.data
   },
 
+  logout: async () => {
+    const res = await window.api.auth.logout()
+    if (!res.ok) throw new Error(res.message)
+    return res
+  },
+
   /**
    * Obtener usuario por ID
    * @param {number} id

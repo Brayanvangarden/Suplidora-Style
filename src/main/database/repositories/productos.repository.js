@@ -1,6 +1,8 @@
 const { getDb } = require('../db')
+const { procesarVencimientos } = require('./apartadoInventario.repository')
 
 function getAll() {
+  procesarVencimientos(getDb())
   return getDb()
     .prepare(`
       SELECT p.*, c.nombre AS categoria_nombre
@@ -12,6 +14,7 @@ function getAll() {
 }
 
 function getById(id) {
+  procesarVencimientos(getDb())
   return getDb()
     .prepare(`
       SELECT p.*, c.nombre AS categoria_nombre
@@ -119,7 +122,14 @@ function create(data) {
 }
 
 function update(id, data) {
-  if (!getById(id)) throw new Error("Producto no encontrado.")
+  const productoActual = getById(id)
+  if (!productoActual) throw new Error("Producto no encontrado.")
+  if (
+    data.estado === "inactivo" &&
+    Number(productoActual.cantidad_reservada ?? 0) > 0
+  ) {
+    throw new Error("No se puede desactivar un producto con unidades reservadas.")
+  }
   validarUnicidad(data, id)
   validarReferencias(data)
   const { usuario_id, ...productoData } = data
@@ -161,6 +171,10 @@ function update(id, data) {
 
 function remove(id, usuarioId = null) {
   const producto = getById(id)
+  const db = getDb()
+  if (Number(producto?.cantidad_reservada ?? 0) > 0) {
+    throw new Error("No se puede desactivar un producto con unidades reservadas.")
+  }
   const cantidadActual = Number(producto?.cantidad ?? 0)
 
   if (producto && cantidadActual > 0) {
@@ -180,12 +194,13 @@ function remove(id, usuarioId = null) {
 }
 
 function getStockBajo() {
+  procesarVencimientos(getDb())
   return getDb()
     .prepare(`
       SELECT * FROM productos
-      WHERE cantidad <= stock_minimo
+      WHERE (cantidad - cantidad_reservada) <= stock_minimo
         AND estado = 'activo'
-      ORDER BY cantidad ASC
+      ORDER BY (cantidad - cantidad_reservada) ASC
     `)
     .all()
 }

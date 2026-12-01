@@ -241,8 +241,8 @@ async function crearPdf(factura) {
   dibujarEncabezado(pdf, {
     pageWidth,
     margin,
-    titulo: "FACTURA",
-    numero: `N.º ${String(factura.orden_id ?? 0).padStart(4, "0")}`,
+    titulo: factura.numero_apartado ? "DOCUMENTO INTERNO DE APARTADO" : "FACTURA",
+    numero: factura.numero_apartado || `N.º ${String(factura.orden_id ?? 0).padStart(4, "0")}`,
     companyInfo: getTiendaLineasDocumento(tienda),
   });
 
@@ -287,7 +287,11 @@ async function crearPdf(factura) {
       y = 40;
     }
 
-    const description = item.descripcion || item.producto_nombre || "Producto";
+    const baseDescription = item.descripcion || item.producto_nombre || "Producto";
+    const discount = Number(item.descuento || 0);
+    const description = discount > 0
+      ? `${baseDescription} (Descuento ${discount}%)`
+      : baseDescription;
     const itemNo = String(item.codigo_producto || item.producto_id || "-");
     const quantity = Number(item.cantidad ?? 0);
     const unitPrice = Number(item.precio_unitario ?? item.precio ?? 0);
@@ -320,7 +324,12 @@ async function crearPdf(factura) {
     pageWidth,
     pageHeight,
     startY: bottomY + 34,
-    notas: factura.notas,
+    notas: [
+      factura.notas,
+      factura.abonos_apartado?.length
+        ? `Abonos internos relacionados: ${factura.abonos_apartado.map((item) => item.numero_comprobante).join(", ")}`
+        : "",
+    ].filter(Boolean).join("\n"),
   });
 
   return pdf;

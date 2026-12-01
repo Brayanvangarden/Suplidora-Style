@@ -932,7 +932,9 @@ function Productos() {
                   <th>Categoría</th>
                   <th>Precio (₡)</th>
                   <th>SKU</th>
-                  <th>Stock</th>
+                  <th>Stock físico</th>
+                  <th>Reservado</th>
+                  <th>Disponible</th>
                   <th>Estado</th>
                   <th>Acciones</th>
                 </tr>
@@ -962,11 +964,27 @@ function Productos() {
                       <strong>{p.sku || "—"}</strong>
                       {p.codigo_barras && <small className="product-table-subtitle">{p.codigo_barras}</small>}
                     </td>
+                    <td>{p.stock}</td>
+                    <td>{p.cantidadReservada ?? p.cantidad_reservada ?? 0}</td>
                     <td>
                       <span
-                        className={`badge ${p.stock <= (p.stockMinimo || 0) ? "badge-danger" : "badge-success"}`}
+                        className={`badge ${
+                          (p.stockDisponible ??
+                            Math.max(
+                              0,
+                              Number(p.stock ?? p.cantidad ?? 0) -
+                                Number(p.cantidadReservada ?? p.cantidad_reservada ?? 0),
+                            )) <= (p.stockMinimo || 0)
+                            ? "badge-danger"
+                            : "badge-success"
+                        }`}
                       >
-                        {p.stock}
+                        {p.stockDisponible ??
+                          Math.max(
+                            0,
+                            Number(p.stock ?? p.cantidad ?? 0) -
+                              Number(p.cantidadReservada ?? p.cantidad_reservada ?? 0),
+                          )}
                       </span>
                     </td>
                     <td>

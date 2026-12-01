@@ -289,3 +289,83 @@ a.btn-link {
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+.apartados-layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.8fr) minmax(0, 1.4fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.apartados-layout > .card {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.apartado-resumen-pagos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.apartado-resumen-pagos > div {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.apartado-resumen-pagos span {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.apartado-abono-form,
+.apartado-extension-form,
+.apartado-entrega-actions,
+.apartado-entrega-historial {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.apartado-entrega-actions p {
+  margin-top: 0;
+}
+
+.apartado-detalle h4 {
+  margin: 1.25rem 0 0.65rem;
+}
+
+.apartados-layout .fila-seleccionada td {
+  background: rgba(190, 53, 96, 0.08);
+}
+
+.apartados-layout .btn-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #be3560;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (max-width: 1000px) {
+  .apartados-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 620px) {
+  .apartado-resumen-pagos {
+    grid-template-columns: 1fr;
+  }
+}

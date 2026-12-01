@@ -44,7 +44,14 @@ const EMPTY_FORM = { producto_id: "", cantidad: "", observaciones: "" };
 const MOVIMIENTOS_POR_PAGINA = 10;
 
 const getEstadoStock = (producto) => {
-  const cantidad = Number(producto.cantidad) || 0;
+  const cantidad =
+    producto.stockDisponible != null
+      ? Number(producto.stockDisponible)
+      : Math.max(
+          0,
+          Number(producto.cantidad ?? 0) -
+            Number(producto.cantidadReservada ?? producto.cantidad_reservada ?? 0),
+        );
   const minimo = Number(producto.stock_minimo) || 0;
   if (cantidad <= 0) return "agotado";
   if (cantidad <= minimo) return "bajo";
@@ -316,7 +323,9 @@ function Inventario() {
                     <th>Producto</th>
                     <th>SKU</th>
                     <th>Categoría</th>
-                    <th>Existencia actual</th>
+                    <th>Stock físico</th>
+                    <th>Reservado</th>
+                    <th>Disponible</th>
                     <th>Stock mínimo</th>
                     <th>Estado</th>
                   </tr>
@@ -337,6 +346,29 @@ function Inventario() {
                         <td>
                           <strong className="inventory-quantity">
                             {formatCantidad(producto.cantidad)}
+                          </strong>
+                        </td>
+                        <td>
+                          {formatCantidad(
+                            producto.cantidadReservada ??
+                              producto.cantidad_reservada ??
+                              0,
+                          )}
+                        </td>
+                        <td>
+                          <strong className="inventory-quantity">
+                            {formatCantidad(
+                              producto.stockDisponible ??
+                                Math.max(
+                                  0,
+                                  Number(producto.cantidad ?? 0) -
+                                    Number(
+                                      producto.cantidadReservada ??
+                                        producto.cantidad_reservada ??
+                                        0,
+                                    ),
+                                ),
+                            )}
                           </strong>
                         </td>
                         <td>{formatCantidad(producto.stock_minimo)}</td>
@@ -510,7 +542,14 @@ function Inventario() {
                 <option value="">Seleccionar producto</option>
                 {productosActivos.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.nombre} (stock: {p.cantidad})
+                    {p.nombre} (disponible: {
+                      p.stockDisponible ??
+                        Math.max(
+                          0,
+                          Number(p.cantidad ?? 0) -
+                            Number(p.cantidadReservada ?? p.cantidad_reservada ?? 0),
+                        )
+                    })
                   </option>
                 ))}
               </select>
@@ -575,7 +614,14 @@ function Inventario() {
                 <option value="">Seleccionar producto</option>
                 {productosActivos.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.nombre} (stock: {p.cantidad})
+                    {p.nombre} (disponible: {
+                      p.stockDisponible ??
+                        Math.max(
+                          0,
+                          Number(p.cantidad ?? 0) -
+                            Number(p.cantidadReservada ?? p.cantidad_reservada ?? 0),
+                        )
+                    })
                   </option>
                 ))}
               </select>

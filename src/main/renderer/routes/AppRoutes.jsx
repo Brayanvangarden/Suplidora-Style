@@ -15,6 +15,7 @@ import Clientes from "../pages/Clientes";
 import Proveedores from "../pages/Proveedores";
 import Ordenes from "../pages/Ordenes";
 import Pagos from "../pages/Pagos";
+import Apartados from "../pages/Apartados";
 import Facturas from "../pages/Facturas";
 import CuentasPorCobrar from "../pages/CuentasPorCobrar";
 import Usuarios from "../pages/Usuarios";
@@ -57,6 +58,7 @@ function AppRoutes() {
         <Route path="/proveedores" element={<Proveedores />} />
         <Route path="/ordenes" element={<Ordenes />} />
         <Route path="/pagos" element={<Pagos />} />
+        <Route path="/apartados" element={<Apartados />} />
         <Route path="/facturas" element={<Facturas />} />
         <Route path="/cuentas-por-cobrar" element={<CuentasPorCobrar />} />
         <Route
